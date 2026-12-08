@@ -11,32 +11,44 @@ def parse_log(log: str) -> dict:
     lines = text.splitlines()
     js = bool(re.search(r"\bat\s+.+\.(?:js|ts)(?::\d+)?|Cannot read propert(?:y|ies) of (?:undefined|null)", text, re.I))
     checks = [
+        # Explicit database diagnostics take priority over an accompanying HTTP 5xx.
+        (r"(?:FATAL:\s*)?(?:database|db)\s+[\"']?[\w.-]+[\"']?\s+does not exist|unknown database(?:\s+[\"']?[^\s\"']+)?|no such database", "Database does not exist", "Database / missing database"),
+        (r"password authentication failed|FATAL:\s*authentication failed(?: for user [^\s]+)?|access denied for user|login failed for user|invalid authorization specification", "Database authentication error", "Database / authentication"),
+        (r"ConnectionRefusedError|could not connect|connection refused|connection timed out|could not translate host name", "Database/connection error", "Database / connectivity"),
         (r"ModuleNotFoundError", "ModuleNotFoundError", "Import / module"),
         (r"ImportError", "ImportError", "Import / module"),
         (r"FileNotFoundError|\bENOENT\b", "FileNotFoundError", "Missing file"),
         (r"PermissionError|\bEACCES\b", "PermissionError", "Permissions"),
-        (r"ConnectionRefusedError|could not connect|connection refused", "Database/connection error", "Database / connectivity"),
-    ]
-    found = next(((typ, cat) for pattern, typ, cat in checks if re.search(pattern, text, re.I)), None)
+        (r"\bTypeError\b", "TypeError", "JavaScript type error" if js else "Python type error"),
+        (r"\b(?:SyntaxError|ReferenceError|RangeError)\b", "JavaScript/runtime error", "JavaScript / runtime"),
+    ] + [(rf"\b{exception}\b", exception, "Python exception") for exception in (
+        "ValueError", "KeyError", "AttributeError", "IndexError", "NameError",
+        "ZeroDivisionError", "AssertionError", "RuntimeError", "TimeoutError",
+        "ConnectionError", "OSError", "MemoryError", "RecursionError", "UnicodeError",
+    )]
+    found = next(((typ, cat, pattern) for pattern, typ, cat in checks if re.search(pattern, text, re.I)), None)
     if found:
-        error_type, category = found
+        error_type, category, selected_pattern = found
     elif HTTP5.search(text):
-        error_type, category = "HTTP 5xx error", "HTTP server error"
+        error_type, category, selected_pattern = "HTTP 5xx error", "HTTP server error", None
     elif HTTP4.search(text):
-        error_type, category = "HTTP 4xx error", "HTTP client error"
-    elif re.search(r"\bTypeError\b", text, re.I):
-        error_type, category = "TypeError", "JavaScript type error" if js else "Python type error"
-    elif re.search(r"\b(?:SyntaxError|ReferenceError|RangeError)\b", text, re.I):
-        error_type, category = "JavaScript/runtime error", "JavaScript / runtime"
+        error_type, category, selected_pattern = "HTTP 4xx error", "HTTP client error", None
     else:
         match = re.search(r"(?m)^\s*([A-Za-z_][\w.]*Error|Exception)(?::\s*(.*))?$", text)
         error_type, category = (match.group(1), "Python exception") if match else ("Unknown error", "Unclassified")
+        selected_pattern = None
 
     message = ""
-    for line in reversed(lines):
-        if re.search(r"(?:[A-Za-z_][\w.]*Error|Exception)(?::|$)", line.strip()):
-            message = line.strip().split(":", 1)[-1].strip() or line.strip()
-            break
+    if selected_pattern:
+        message_line = next((line.strip() for line in reversed(lines)
+                             if re.search(selected_pattern, line, re.I)), None)
+        if message_line:
+            message = message_line.split(":", 1)[-1].strip() if ":" in message_line else message_line
+    if not message:
+        for line in reversed(lines):
+            if re.search(r"(?:[A-Za-z_][\w.]*Error|Exception)(?::|$)", line.strip()):
+                message = line.strip().split(":", 1)[-1].strip() or line.strip()
+                break
     if not message and (HTTP5.search(text) or HTTP4.search(text)):
         message = next((line.strip() for line in lines if HTTP5.search(line) or HTTP4.search(line)), "HTTP error response")
     if not message:
@@ -44,6 +56,14 @@ def parse_log(log: str) -> dict:
 
     loc = re.search(r'File "([^"]+)", line (\d+)', text) or re.search(r"([\w./\\-]+\.(?:js|ts|py)):(\d+)(?::\d+)?", text)
     location = {"file": loc.group(1), "line": int(loc.group(2))} if loc else None
+    http_line = next((line.strip() for line in lines if HTTP5.search(line) or HTTP4.search(line)), None)
+    status_match = re.search(r"\b([45]\d\d)\b", http_line) if http_line else None
+    http_status = int(status_match.group(1)) if status_match else None
+    supporting_context = []
+    if http_line:
+        supporting_context.append(http_line)
+    if location:
+        supporting_context.append(f"Source location: {location['file']}:{location['line']}")
     severity = "Critical" if re.search(r"\b(?:FATAL|CRITICAL|panic)\b", text, re.I) else ("Unknown" if error_type == "Unknown error" else ("Medium" if HTTP4.search(text) else "High"))
 
     root = "The log indicates a failure, but does not establish its exact cause."
@@ -65,6 +85,14 @@ def parse_log(log: str) -> dict:
         root = "An operation received a value of an incompatible type. The traceback alone does not establish which input caused it."
         explanation = "Inspect operands at the reported frame; validate external input and convert values only where the intended format is clear."
         fixes = ["Check operand types and values at the reported line.", "Validate input and perform an explicit, appropriate conversion."]
+    elif error_type == "Database does not exist":
+        root = "The database server reported that the requested database does not exist."
+        explanation = "This identifies the server's response, but the log alone does not show whether the configured database name is wrong or the database has not been created."
+        fixes = ["Verify the configured database name against the intended database.", "If the name is correct, provision the database using your normal deployment process."]
+    elif error_type == "Database authentication error":
+        root = "The database rejected the supplied authentication details or authentication method."
+        explanation = "The log does not establish whether credentials, account state, or server authentication policy is responsible."
+        fixes = ["Verify the configured database username and secret without printing them.", "Check the database account state and the server's allowed authentication method."]
     elif error_type == "Database/connection error":
         root = "The application could not connect to the configured endpoint; connection refused often means no service is listening there or the endpoint is wrong."
         explanation = "The log does not establish whether service state, configuration, or the network path is responsible."
@@ -93,6 +121,7 @@ def parse_log(log: str) -> dict:
         explanation = "The input may be incomplete, malformed, or in a format this lightweight parser does not recognize."
         fixes = ["Include the complete exception and relevant traceback or surrounding log entries.", "Check timestamps and severity fields to locate the original failure."]
     return {"error_type": error_type, "category": category, "message": message, "location": location,
+            "http_status": http_status, "supporting_context": supporting_context,
             "severity": severity, "traceback_context": lines[-12:], "summary": f"{error_type}: {message}",
             "root_cause": root, "explanation": explanation, "recommended_fix": fixes, "code_or_commands": "",
             "prevention": ["Add a regression test for this scenario.", "Capture relevant context in structured logs."],

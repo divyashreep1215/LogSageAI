@@ -34,6 +34,49 @@ def test_error_specific_explanations(log, category, expected_text):
     assert result["category"] == category
     assert expected_text.lower() in (result["root_cause"] + result["explanation"]).lower()
 
+
+@pytest.mark.parametrize("log", [
+    'GET /api/orders 500 Internal Server Error\nFATAL: database "app_db" does not exist\n  File "service.py", line 44, in load',
+    'HTTP 500 Internal Server Error\nFATAL: database "app_db" does not exist',
+])
+def test_http_500_prioritizes_explicit_missing_database_error(log):
+    result = parse_log(log)
+    assert result["error_type"] == "Database does not exist"
+    assert result["category"] == "Database / missing database"
+    assert "database \"app_db\" does not exist" in result["message"]
+    assert "database server reported" in result["root_cause"].lower()
+    assert result["http_status"] == 500
+    assert any("500" in item for item in result["supporting_context"])
+    assert result["confidence"] == "Low"
+    if "service.py" in log:
+        assert result["location"] == {"file": "service.py", "line": 44}
+        assert any("service.py:44" in item for item in result["supporting_context"])
+
+def test_generic_authentication_failure_is_not_assumed_to_be_database():
+    result = parse_log("AuthenticationError: authentication failed")
+    assert result["error_type"] == "AuthenticationError"
+    assert result["category"] == "Python exception"
+
+def test_missing_database_without_http_status_is_specific_but_cautious():
+    result = parse_log('FATAL: database "app_db" does not exist')
+    assert result["error_type"] == "Database does not exist"
+    assert result["http_status"] is None
+    assert result["confidence"] == "Low"
+
+@pytest.mark.parametrize("log,error_type,category", [
+    ("psycopg2.OperationalError: connection refused", "Database/connection error", "Database / connectivity"),
+    ('FATAL: password authentication failed for user "api"', "Database authentication error", "Database / authentication"),
+    ("ValueError: invalid literal", "ValueError", "Python exception"),
+    ("KeyError: missing", "KeyError", "Python exception"),
+    ("AttributeError: no attribute", "AttributeError", "Python exception"),
+])
+def test_specific_database_and_python_exception_detection(log, error_type, category):
+    result = parse_log("HTTP/1.1 500 Internal Server Error\n" + log)
+    assert result["error_type"] == error_type
+    assert result["category"] == category
+    assert result["http_status"] == 500
+    assert result["confidence"] == "Low"
+
 def test_http_summary_uses_status_line():
     result = parse_log("ERROR GET /api/items 500 Internal Server Error\nrequest_id=abc")
     assert "500 Internal Server Error" in result["message"]
