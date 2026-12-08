@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/srv/api.py", line 42, in total
+    return amount + tax
+TypeError: can only concatenate str (not "float") to str
