@@ -11,7 +11,78 @@ from logsage.parser import parse_log
 
 load_dotenv()
 st.set_page_config(page_title="LogSage AI", page_icon="⌁", layout="wide")
-st.markdown("""<style>.stApp{background:#0b1220;color:#e5edf8}.block-container{max-width:1180px;padding-top:2rem}[data-testid="stMetric"]{background:#121d30;border:1px solid #263750;padding:16px;border-radius:12px}section[data-testid="stSidebar"]{background:#101a2b}.stButton>button{border-radius:8px}</style>""", unsafe_allow_html=True)
+st.markdown("""<style>
+:root, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+  background-color: #0b1220;
+  color: #f1f5f9;
+}
+.block-container { max-width: 1180px; padding-top: 2rem; }
+section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div {
+  background-color: #101a2b;
+  color: #f1f5f9;
+}
+/* Streamlit markdown and ordinary text */
+.stApp, .stApp p, .stApp span, .stApp label, .stApp li,
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp h5, .stApp h6,
+.stApp [data-testid="stMarkdownContainer"],
+.stApp [data-testid="stMarkdownContainer"] p,
+.stApp [data-testid="stMarkdownContainer"] li,
+.stApp [data-testid="stMarkdownContainer"] strong,
+.stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stWidgetLabel"] {
+  color: #e2e8f0;
+}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 { color: #f8fafc; }
+.stApp [data-testid="stCaptionContainer"] { color: #cbd5e1; }
+/* Inputs, text areas, selects, dropdown menus and placeholders */
+.stApp input, .stApp textarea,
+.stApp [data-baseweb="input"] input,
+.stApp [data-baseweb="textarea"] textarea,
+.stApp [data-baseweb="select"] input,
+.stApp [data-baseweb="select"] div,
+.stApp [role="listbox"], .stApp [role="option"],
+.stApp [data-baseweb="menu"] *, .stApp [data-baseweb="popover"] * {
+  color: #f1f5f9 !important;
+  background-color: #111c2e;
+}
+.stApp input::placeholder, .stApp textarea::placeholder,
+.stApp [data-baseweb="input"] input::placeholder,
+.stApp [data-baseweb="textarea"] textarea::placeholder {
+  color: #aebed2 !important;
+  opacity: 1;
+}
+.stApp input:disabled, .stApp textarea:disabled,
+.stApp [aria-disabled="true"], .stApp [data-disabled="true"] {
+  color: #b7c4d5 !important;
+  opacity: 1;
+}
+.stApp input, .stApp textarea, .stApp [data-baseweb="select"] > div {
+  border-color: #52647c;
+}
+.stApp input:focus, .stApp textarea:focus,
+.stApp [data-baseweb="select"] > div:focus-within {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+}
+/* Buttons, tabs, expanders and upload controls */
+.stApp button, .stApp [role="tab"], .stApp [data-testid="stFileUploader"] button {
+  color: #f1f5f9 !important;
+}
+.stApp button:not(:disabled) { background-color: #1b2a40; border-color: #52647c; }
+.stApp button:disabled { color: #b7c4d5 !important; opacity: 1; }
+.stApp [role="tab"][aria-selected="true"] { color: #bfdbfe !important; }
+.stApp [data-testid="stExpander"] summary,
+.stApp [data-testid="stExpander"] summary *,
+.stApp [data-testid="stFileUploader"],
+.stApp [data-testid="stFileUploader"] * { color: #e2e8f0 !important; }
+.stApp [data-testid="stExpander"] { background-color: #111c2e; border-color: #40516a; }
+/* Metrics, alerts, code and history data */
+[data-testid="stMetric"] { background: #121d30; border: 1px solid #40516a; padding: 16px; border-radius: 12px; }
+[data-testid="stMetric"] label, [data-testid="stMetricValue"], [data-testid="stMetricDelta"] { color: #f1f5f9 !important; }
+.stApp [data-testid="stAlert"] p, .stApp [data-testid="stAlert"] span { color: #f1f5f9 !important; }
+.stApp pre, .stApp code { color: #e2e8f0; background-color: #111c2e; }
+.stApp table, .stApp th, .stApp td { color: #e2e8f0; }
+</style>""", unsafe_allow_html=True)
 st.title("⌁ LogSage AI")
 st.caption("Local first error investigation · Rule based analysis stays on this machine")
 
